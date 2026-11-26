@@ -326,37 +326,60 @@ def main():
     chain = prompt | model | StrOutputParser()
     retriever = vectorstore.as_retriever(search_kwargs={"k": TOP_K})
 
+
     # ---- question loop --------------------------------------------------- #
     print("\nReady. Ask questions about Bano Qabil. Type 'exit' to quit.")
+
     while True:
         try:
             question = input("\nQuestion: ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
             break
+
         if not question:
             continue
+
         if question.lower() in {"exit", "quit", "q"}:
             break
 
-        try:
-            docs = retriever.invoke(question)
-            print("\nAnswer: ", end="", flush=True)
-            answer = ""
-            for piece in chain.stream({"context": format_docs(docs), "question": question}):
-                print(piece, end="", flush=True)
-                answer += piece
-            print()
+        
+        results = vectorstore.similarity_search_with_relevance_scores(
+            question,
+            k=TOP_K
+        )
 
-            if docs and not answer.strip().lower().startswith("i don't know"):
-                print("\nSources:")
-                print(format_sources(docs))
-        except KeyboardInterrupt:
-            print("\n[interrupted]")
-        except Exception as exc:
-            print(f"\n[error] {type(exc).__name__}: {exc}")
+        if not results:
+            print("\nAnswer: I don't know. No relevant information found.")
+            continue
 
-    print("Bye!")
+        print("\nRetrieval Relevance Scores:")
+
+        for i, (doc, score) in enumerate(results, 1):
+            print(f"Document {i}: {score:.4f}")
+
+        best_score = max(score for doc, score in results)
+        RELEVANCE_THRESHOLD = 0.80
+
+        print(f"\nBest Relevance Score: {best_score:.4f}")
+
+        if best_score < RELEVANCE_THRESHOLD:
+            print("\nAnswer: I don't know. The retrieved information is not relevant to your question.")
+            continue
+
+        docs = [doc for doc, score in results]
+
+        print("\nAnswer: ", end="", flush=True)
+        answer = ""
+
+        for piece in chain.stream({
+            "context": format_docs(docs),
+            "question": question
+        }):
+            print(piece, end="", flush=True)
+            answer += piece
+
+        print()
 
 
 if __name__ == "__main__":
